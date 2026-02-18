@@ -6,10 +6,12 @@ let currentBetIndex = 1;
 
 const REEL_COUNT   = 5;
 const ROW_COUNT    = 3;
-const CELL_W       = 88;
-const CELL_H       = 104;
-const BOARD_X      = 96;
-const BOARD_Y      = 148;
+const CELL_W       = 80;
+const CELL_H       = 112;
+const BOARD_X      = 200;  // ← adjust to move reels left/right inside frame
+const BOARD_Y      = 116;  // ← adjust to move reels up/down inside frame
+const FRAME_X      = 8;   // ← adjust to move the frame itself
+const FRAME_Y      = 66;  // ← adjust to move the frame itself
 const STRIP_EXTRA  = 4;   // symbol rows above visible area (scroll buffer)
 
 // Symbol ID → texture key
@@ -80,7 +82,9 @@ PIXI.Loader.shared
     .add('sym_hen',   'Content/Images/hen_final_symbol.png')
     .add('sym_sheep', 'Content/Images/sheep_final_symbol.png')
     .add('sym_sc',    'Content/Images/kalati- scatter 2.png')
-    .add('charcho',   'Content/Images/charcho.png')
+    .add('charcho',    'Content/Images/charcho.png')
+    .add('click_btn',  'Content/Images/click.png')
+    .add('shape6785',  'Content/Images/Shape 6785.png')
     .add('multiplayer','Content/Images/Spines/Multiplayer/multiplayer.json')
     .add('wins',       'Content/Images/Spines/Win/wins.json')
     .add('chiken',     'Content/Images/Spines/Box/chiken.json')
@@ -194,15 +198,17 @@ function buildReels() {
     }
 
     // Wooden frame (charcho.png) — drawn on top of reels
-    const boardCX = BOARD_X + (REEL_COUNT * CELL_W) / 2;
-    const boardCY = BOARD_Y + (ROW_COUNT  * CELL_H) / 2;
+    // FRAME_X / FRAME_Y move the frame; BOARD_X / BOARD_Y move only the reels
+    const OPEN_W = 0.614;   // inner opening is 81.4% of frame width
+    const OPEN_H = 0.647;   // inner opening is 78.7% of frame height
+    const frameW = Math.round((REEL_COUNT * CELL_W) / OPEN_W);
+    const frameH = Math.round((ROW_COUNT  * CELL_H) / OPEN_H);
     const frame = new PIXI.Sprite(resources.charcho.texture);
-    frame.anchor.set(0.5);
-    frame.x = boardCX;
-    frame.y = boardCY + 10;   // slight downward nudge so bottom bar aligns
-    // Scale so the inner opening matches the reel grid
-    frame.width  = REEL_COUNT * CELL_W + 120;
-    frame.height = ROW_COUNT  * CELL_H + 130;
+    frame.anchor.set(0, 0);
+    frame.x = FRAME_X;
+    frame.y = FRAME_Y;
+    frame.width  = frameW;
+    frame.height = frameH;
     app.stage.addChild(frame);
 }
 
@@ -373,9 +379,38 @@ function buildUI() {
     app.stage.addChild(betDown);
     app.stage.addChild(betUp);
 
-    // SPIN button
-    const spinContainer = makeButton('SPIN', 660, panelY + 10, 100, 60, 0x226622, doSpin);
-    spinBtnBg = spinContainer.getChildAt(0);
+    // SPIN button — sprite based (click.png outer, Shape 6785.png inner)
+    const spinContainer = new PIXI.Container();
+    const btnSize = 90;
+    spinContainer.x = 660;
+    spinContainer.y = panelY + 5;
+    spinContainer.interactive = true;
+    spinContainer.cursor = 'pointer';
+
+    const clickBg = new PIXI.Sprite(resources.click_btn.texture);
+    clickBg.anchor.set(0.5);
+    clickBg.x = btnSize / 2;
+    clickBg.y = btnSize / 2;
+    clickBg.width  = btnSize;
+    clickBg.height = btnSize;
+    spinContainer.addChild(clickBg);
+
+    const shape = new PIXI.Sprite(resources.shape6785.texture);
+    shape.anchor.set(0.5);
+    shape.x = btnSize / 2;
+    shape.y = btnSize / 2;
+    shape.width  = btnSize * 0.72;
+    shape.height = btnSize * 0.72;
+    spinContainer.addChild(shape);
+
+    const spinLabel = new PIXI.Text('SPIN', { fontSize: 16, fill: 0xffffff, fontWeight: 'bold' });
+    spinLabel.anchor.set(0.5);
+    spinLabel.x = btnSize / 2;
+    spinLabel.y = btnSize / 2;
+    spinContainer.addChild(spinLabel);
+
+    spinContainer.on('pointerdown', doSpin);
+    spinBtnBg = clickBg;   // tint this sprite to show enabled/disabled state
     spinBtn   = spinContainer;
     app.stage.addChild(spinContainer);
 }
@@ -422,7 +457,6 @@ function updateBalanceDisplay(val) {
 function setSpinEnabled(enabled) {
     spinBtn.interactive = enabled;
     spinBtnBg.tint = enabled ? 0xffffff : 0x888888;
-    if (enabled) spinBtnBg.tint = 0xffffff; // green (original color baked into graphics)
 }
 
 // ─────────────────────────────────────────────
