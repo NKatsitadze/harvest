@@ -1,7 +1,822 @@
+// ─────────────────────────────────────────────
+//  CONSTANTS & CONFIG
+// ─────────────────────────────────────────────
 const BETS = [0.5, 1, 5, 10, 20, 30, 40, 50, 100, 200];
+let currentBetIndex = 1;
 
+const REEL_COUNT   = 5;
+const ROW_COUNT    = 3;
+const CELL_W       = 88;
+const CELL_H       = 104;
+const BOARD_X      = 96;
+const BOARD_Y      = 148;
+const STRIP_EXTRA  = 4;   // symbol rows above visible area (scroll buffer)
 
-GetBoard()
-    .then(result => {
-        console.log('result:', result);
+// Symbol ID → texture key
+const SYM_TEXTURE = {
+    0: 'sym_wild',
+    1: 'sym_7',
+    2: 'sym_k',
+    3: 'sym_a',
+    4: 'sym_q',
+    5: 'sym_j',
+    7: 'sym_cow',
+    8: 'sym_hen',
+    9: 'sym_sheep',
+    10: 'sym_sc',
+};
+
+// Symbol ID → Spine skeleton key + animation name
+const SYM_SPINE = {
+    0:  { key: 'chiken', anim: 'kaci' },
+    1:  { key: 'ferma',  anim: '7'    },
+    2:  { key: 'ferma',  anim: 'k'    },
+    3:  { key: 'ferma',  anim: 'a'    },
+    4:  { key: 'ferma',  anim: 'q'    },
+    5:  { key: 'ferma',  anim: 'j'    },
+    7:  { key: 'chiken', anim: 'dzroxa' },
+    8:  { key: 'chiken', anim: 'chiken' },
+    9:  { key: 'chiken', anim: 'cxvari' },
+    10: { key: 'ferma',  anim: 'kalata' },
+};
+
+// 10 paylines — each is [row for reel0, row for reel1, ..., row for reel4]
+const PAYLINES = [
+    [1,1,1,1,1],
+    [0,0,0,0,0],
+    [2,2,2,2,2],
+    [0,1,2,1,0],
+    [2,1,0,1,2],
+    [0,0,1,2,2],
+    [2,2,1,0,0],
+    [1,2,1,0,1],
+    [1,0,1,2,1],
+    [0,1,0,1,0],
+];
+
+// ─────────────────────────────────────────────
+//  PIXI APPLICATION
+// ─────────────────────────────────────────────
+const app = new PIXI.Application({
+    width: 800,
+    height: 600,
+    backgroundColor: 0x0d1b0e,
+    antialias: true,
+});
+document.querySelector('.game-div').appendChild(app.view);
+
+// ─────────────────────────────────────────────
+//  ASSET LOADING
+// ─────────────────────────────────────────────
+PIXI.Loader.shared
+    .add('bg',        'Content/Images/background.jpg')
+    .add('sym_wild',  'Content/Images/wild_character_symbol.png')
+    .add('sym_7',     'Content/Images/7.png')
+    .add('sym_k',     'Content/Images/K.png')
+    .add('sym_a',     'Content/Images/A.png')
+    .add('sym_q',     'Content/Images/Q.png')
+    .add('sym_j',     'Content/Images/J.png')
+    .add('sym_cow',   'Content/Images/cow_final_symbol.png')
+    .add('sym_hen',   'Content/Images/hen_final_symbol.png')
+    .add('sym_sheep', 'Content/Images/sheep_final_symbol.png')
+    .add('sym_sc',    'Content/Images/kalati- scatter 2.png')
+    .add('charcho',   'Content/Images/charcho.png')
+    .add('multiplayer','Content/Images/Spines/Multiplayer/multiplayer.json')
+    .add('wins',       'Content/Images/Spines/Win/wins.json')
+    .add('chiken',     'Content/Images/Spines/Box/chiken.json')
+    .add('ferma',      'Content/Images/Spines/Box/ferma.json')
+    .load(setup);
+
+// ─────────────────────────────────────────────
+//  GAME STATE
+// ─────────────────────────────────────────────
+let spinning     = false;
+let resources    = null;
+
+// Reel objects: { container, strip, symbols[], state, speed, targetSymbols[], y }
+const reels = [];
+
+let balanceText, betText, winText, spinBtn, spinBtnBg;
+let multiplierWheel = null;    // Spine instance
+let multiplierLabel = null;    // PIXI.Text inside wheel
+let winBannerSpine  = null;    // Spine instance
+
+// ─────────────────────────────────────────────
+//  SETUP (runs after all assets loaded)
+// ─────────────────────────────────────────────
+function setup(_loader, res) {
+    resources = res;
+
+    buildBackground();
+    buildReels();
+    buildMultiplierWheel();
+    buildUI();
+    buildWinBanner();
+
+    // Initial board state from API
+    GetBoard().then(result => {
+        updateBalanceDisplay(result.Balance);
+        applyBoardInstant(result.Baraban);
     });
+
+    app.ticker.add(gameLoop);
+}
+
+// ─────────────────────────────────────────────
+//  BACKGROUND
+// ─────────────────────────────────────────────
+function buildBackground() {
+    const bg = new PIXI.Sprite(resources.bg.texture);
+    bg.width  = app.screen.width;
+    bg.height = app.screen.height;
+    app.stage.addChild(bg);
+
+    // Dark overlay to improve readability
+    const overlay = new PIXI.Graphics();
+    overlay.beginFill(0x000000, 0.35);
+    overlay.drawRect(0, 0, app.screen.width, app.screen.height);
+    overlay.endFill();
+    app.stage.addChild(overlay);
+}
+
+// ─────────────────────────────────────────────
+//  REELS
+// ─────────────────────────────────────────────
+function buildReels() {
+    const boardContainer = new PIXI.Container();
+    app.stage.addChild(boardContainer);
+
+    for (let col = 0; col < REEL_COUNT; col++) {
+        const reelX = BOARD_X + col * CELL_W;
+        const reelY = BOARD_Y;
+
+        // Container + mask
+        const reelContainer = new PIXI.Container();
+        reelContainer.x = reelX;
+        reelContainer.y = reelY;
+        boardContainer.addChild(reelContainer);
+
+        const mask = new PIXI.Graphics();
+        mask.beginFill(0xffffff);
+        mask.drawRect(0, 0, CELL_W - 4, ROW_COUNT * CELL_H);
+        mask.endFill();
+        reelContainer.addChild(mask);
+        reelContainer.mask = mask;
+
+        // Strip that moves vertically
+        const strip = new PIXI.Container();
+        reelContainer.addChild(strip);
+
+        // Symbol sprites (STRIP_EXTRA above + ROW_COUNT visible)
+        const totalSymbols = ROW_COUNT + STRIP_EXTRA;
+        const symbols = [];
+        for (let i = 0; i < totalSymbols; i++) {
+            const symId = randomSymbolId();
+            const sprite = makeSymbolSprite(symId);
+            // Position: row 0 of visible area starts at STRIP_EXTRA * CELL_H from top of strip
+            sprite.y = (i - STRIP_EXTRA) * CELL_H;
+            strip.addChild(sprite);
+            symbols.push({ sprite, symId });
+        }
+
+        reels[col] = {
+            container: reelContainer,
+            strip,
+            symbols,
+            state: 'IDLE',   // IDLE | SPINNING | STOPPING | BOUNCING | STOPPED
+            speed: 0,
+            targetSymbols: [],
+            stripY: 0,       // current strip y offset
+            stopTimer: 0,
+            bounceProgress: 0,
+            bounceStart: 0,
+        };
+    }
+
+    // Wooden frame (charcho.png) — drawn on top of reels
+    const boardCX = BOARD_X + (REEL_COUNT * CELL_W) / 2;
+    const boardCY = BOARD_Y + (ROW_COUNT  * CELL_H) / 2;
+    const frame = new PIXI.Sprite(resources.charcho.texture);
+    frame.anchor.set(0.5);
+    frame.x = boardCX;
+    frame.y = boardCY + 10;   // slight downward nudge so bottom bar aligns
+    // Scale so the inner opening matches the reel grid
+    frame.width  = REEL_COUNT * CELL_W + 120;
+    frame.height = ROW_COUNT  * CELL_H + 130;
+    app.stage.addChild(frame);
+}
+
+function makeSymbolSprite(symId) {
+    const container = new PIXI.Container();
+    const texKey = SYM_TEXTURE[symId];
+
+    if (texKey && resources[texKey]) {
+        const sprite = new PIXI.Sprite(resources[texKey].texture);
+        sprite.anchor.set(0.5);
+        sprite.x = (CELL_W - 4) / 2;
+        sprite.y = CELL_H / 2;
+
+        const maxW = CELL_W - 16;
+        const maxH = CELL_H - 16;
+        const scale = Math.min(maxW / sprite.width, maxH / sprite.height);
+        sprite.scale.set(scale);
+        container.addChild(sprite);
+    } else {
+        // Fallback: colored text
+        const bg = new PIXI.Graphics();
+        bg.beginFill(symIdToColor(symId), 0.6);
+        bg.drawRoundedRect(4, 4, CELL_W - 12, CELL_H - 12, 6);
+        bg.endFill();
+        container.addChild(bg);
+
+        const label = new PIXI.Text(symIdToLabel(symId), {
+            fontSize: 20, fill: 0xffffff, fontWeight: 'bold',
+        });
+        label.anchor.set(0.5);
+        label.x = (CELL_W - 4) / 2;
+        label.y = CELL_H / 2;
+        container.addChild(label);
+    }
+
+    container._symId = symId;
+    return container;
+}
+
+function randomSymbolId() {
+    // Excludes id 6 ("10") as there's no image; uses a weighted pool
+    const pool = [1,1,2,2,3,3,4,4,5,5,7,8,9,10];
+    return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function symIdToColor(id) {
+    const map = {0:0xFFD700,1:0xFF4444,2:0x44FF44,3:0x4444FF,4:0xFF8800,
+                 5:0xFF44FF,6:0x44FFFF,7:0xAA44FF,8:0xFF6666,9:0x88FF88,10:0xAAFFFF};
+    return map[id] || 0x888888;
+}
+
+function symIdToLabel(id) {
+    const map = {0:'W',1:'7',2:'K',3:'A',4:'Q',5:'J',6:'10',7:'COW',8:'HEN',9:'SHP',10:'SC'};
+    return map[id] || String(id);
+}
+
+// Apply a Baraban board instantly (no animation)
+function applyBoardInstant(baraban) {
+    for (let col = 0; col < REEL_COUNT; col++) {
+        const reel = reels[col];
+        const visibleStart = STRIP_EXTRA; // symbols[STRIP_EXTRA..STRIP_EXTRA+2] are visible
+        for (let row = 0; row < ROW_COUNT; row++) {
+            const symId = baraban[col * ROW_COUNT + row];
+            replaceSymbol(reel, visibleStart + row, symId);
+        }
+    }
+}
+
+function replaceSymbol(reel, index, symId) {
+    const old = reel.symbols[index].sprite;
+    const y   = old.y;
+    reel.strip.removeChild(old);
+
+    const newSprite = makeSymbolSprite(symId);
+    newSprite.y = y;
+    reel.strip.addChildAt(newSprite, index);
+    reel.symbols[index] = { sprite: newSprite, symId };
+}
+
+// ─────────────────────────────────────────────
+//  MULTIPLIER WHEEL (Spine)
+// ─────────────────────────────────────────────
+function buildMultiplierWheel() {
+    if (!resources.multiplayer || !resources.multiplayer.spineData) return;
+
+    multiplierWheel = new PIXI.spine.Spine(resources.multiplayer.spineData);
+    multiplierWheel.x = app.screen.width / 2;
+    multiplierWheel.y = 80;
+
+    const bounds = multiplierWheel.getBounds();
+    const scale  = Math.min(300 / bounds.width, 100 / bounds.height);
+    multiplierWheel.scale.set(scale * 0.6);
+
+    multiplierWheel.state.setAnimation(0, 'back fire loop', true);
+    app.stage.addChild(multiplierWheel);
+
+    // Label inside the wheel for win amount
+    multiplierLabel = new PIXI.Text('', {
+        fontSize: 22, fill: 0xffd700, fontWeight: 'bold',
+        stroke: 0x000000, strokeThickness: 4,
+        align: 'center',
+    });
+    multiplierLabel.anchor.set(0.5);
+    multiplierLabel.x = app.screen.width / 2;
+    multiplierLabel.y = 68;
+    app.stage.addChild(multiplierLabel);
+}
+
+// ─────────────────────────────────────────────
+//  WIN BANNER (Spine)
+// ─────────────────────────────────────────────
+function buildWinBanner() {
+    if (!resources.wins || !resources.wins.spineData) return;
+
+    winBannerSpine = new PIXI.spine.Spine(resources.wins.spineData);
+    winBannerSpine.x = app.screen.width / 2;
+    winBannerSpine.y = app.screen.height / 2;
+    winBannerSpine.visible = false;
+    app.stage.addChild(winBannerSpine);
+}
+
+function playWinBanner(userWin, bet) {
+    if (!winBannerSpine) return;
+    const ratio = userWin / bet;
+    let anim = 'nice start';
+    if (ratio >= 30) anim = 'fantastic start';
+    else if (ratio >= 15) anim = 'super start';
+    else if (ratio >= 5)  anim = 'big start';
+
+    winBannerSpine.visible = true;
+    winBannerSpine.state.setAnimation(0, anim, false);
+    winBannerSpine.state.addListener({
+        complete: () => {
+            if (winBannerSpine) winBannerSpine.visible = false;
+            winBannerSpine.state.clearListeners();
+        }
+    });
+}
+
+// ─────────────────────────────────────────────
+//  UI
+// ─────────────────────────────────────────────
+function buildUI() {
+    const panelY = BOARD_Y + ROW_COUNT * CELL_H + 14;
+
+    // Panel background
+    const panel = new PIXI.Graphics();
+    panel.beginFill(0x000000, 0.6);
+    panel.drawRoundedRect(BOARD_X - 4, panelY, REEL_COUNT * CELL_W + 4, 90, 8);
+    panel.endFill();
+    app.stage.addChild(panel);
+
+    // Balance
+    balanceText = makeUIText('Balance: ---', BOARD_X + 10, panelY + 10, 0xffffff);
+
+    // Win
+    winText = makeUIText('Win: 0', BOARD_X + 10, panelY + 40, 0x88ff88);
+
+    // Bet buttons
+    const betDown = makeButton('-', BOARD_X + 220, panelY + 16, 30, 30, 0x334433, () => changeBet(-1));
+    const betUp   = makeButton('+', BOARD_X + 340, panelY + 16, 30, 30, 0x334433, () => changeBet(1));
+
+    // Bet label — centered between the two buttons
+    betText = makeUIText(`Bet: ${BETS[currentBetIndex]}`, 0, 0, 0xffd700);
+    betText.anchor.set(0.5, 0.5);
+    betText.x = BOARD_X + 295;  // midpoint between end of '-' (250) and start of '+' (340)
+    betText.y = panelY + 31;    // vertically centered inside the 30px buttons
+    app.stage.addChild(betDown);
+    app.stage.addChild(betUp);
+
+    // SPIN button
+    const spinContainer = makeButton('SPIN', 660, panelY + 10, 100, 60, 0x226622, doSpin);
+    spinBtnBg = spinContainer.getChildAt(0);
+    spinBtn   = spinContainer;
+    app.stage.addChild(spinContainer);
+}
+
+function makeUIText(str, x, y, color) {
+    const t = new PIXI.Text(str, { fontSize: 16, fill: color, fontWeight: 'bold' });
+    t.x = x; t.y = y;
+    app.stage.addChild(t);
+    return t;
+}
+
+function makeButton(label, x, y, w, h, color, onClick) {
+    const c = new PIXI.Container();
+    c.x = x; c.y = y;
+    c.interactive = true;
+    c.cursor = 'pointer';
+
+    const bg = new PIXI.Graphics();
+    bg.beginFill(color);
+    bg.drawRoundedRect(0, 0, w, h, 8);
+    bg.endFill();
+    c.addChild(bg);
+
+    const text = new PIXI.Text(label, { fontSize: 16, fill: 0xffffff, fontWeight: 'bold' });
+    text.anchor.set(0.5);
+    text.x = w / 2;
+    text.y = h / 2;
+    c.addChild(text);
+
+    c.on('pointerdown', onClick);
+    return c;
+}
+
+function changeBet(dir) {
+    if (spinning) return;
+    currentBetIndex = Math.max(0, Math.min(BETS.length - 1, currentBetIndex + dir));
+    betText.text = `Bet: ${BETS[currentBetIndex]}`;
+}
+
+function updateBalanceDisplay(val) {
+    balanceText.text = `Balance: ${parseFloat(val).toFixed(2)}`;
+}
+
+function setSpinEnabled(enabled) {
+    spinBtn.interactive = enabled;
+    spinBtnBg.tint = enabled ? 0xffffff : 0x888888;
+    if (enabled) spinBtnBg.tint = 0xffffff; // green (original color baked into graphics)
+}
+
+// ─────────────────────────────────────────────
+//  SPIN LOGIC
+// ─────────────────────────────────────────────
+let pendingResult   = null;   // API result waiting to be applied
+let pendingTimeouts = [];     // all scheduled timeout IDs for current spin
+
+function doSpin() {
+    // Second click while spinning — stop all reels instantly if result is ready
+    if (spinning) {
+        if (pendingResult) stopAllReelsNow();
+        return;
+    }
+
+    spinning = true;
+    pendingResult = null;
+    pendingTimeouts = [];
+    winText.text  = 'Win: 0';
+    winText.style.fill = 0x88ff88;
+    multiplierLabel.text = '';
+
+    const spinStartTime = Date.now();
+    const MIN_SPIN_MS   = 1400;
+
+    // Start all reels spinning
+    for (let col = 0; col < REEL_COUNT; col++) {
+        startReelSpin(col);
+    }
+
+    // Start multiplier wheel spinning
+    if (multiplierWheel) {
+        multiplierWheel.state.setAnimation(0, 'charcho cecxli loop', true);
+    }
+
+    // Deduct bet from balance immediately
+    const currentBet = BETS[currentBetIndex];
+    const currentBalance = parseFloat(balanceText.text.replace('Balance: ', ''));
+    updateBalanceDisplay(currentBalance - currentBet);
+
+    // Keep spin button active so user can click to stop early
+    spinBtn.interactive = true;
+    spinBtnBg.tint = 0xffaa00; // orange = "click to stop"
+
+    // Call API
+    GetBoard(currentBet).then(result => {
+        // Store targets on each reel immediately so stop-on-demand works
+        for (let col = 0; col < REEL_COUNT; col++) {
+            reels[col].targetSymbols = [
+                result.Baraban[col * ROW_COUNT + 0],
+                result.Baraban[col * ROW_COUNT + 1],
+                result.Baraban[col * ROW_COUNT + 2],
+            ];
+        }
+        pendingResult = result;
+
+        const elapsed  = Date.now() - spinStartTime;
+        const waitMore = Math.max(0, MIN_SPIN_MS - elapsed);
+
+        const t0 = setTimeout(() => {
+            // Stop wheel
+            if (multiplierWheel) {
+                multiplierWheel.state.setAnimation(0, 'back fire loop', true);
+                multiplierLabel.text = `x${result.Multiplier}`;
+            }
+
+            // Stop reels sequentially
+            for (let col = 0; col < REEL_COUNT; col++) {
+                const t = setTimeout(() => stopReel(col, reels[col].targetSymbols), col * 300);
+                pendingTimeouts.push(t);
+            }
+
+            // After all reels + bounce done
+            const t = setTimeout(() => {
+                pendingTimeouts = [];
+                pendingResult   = null;
+                finishSpin(result);
+            }, (REEL_COUNT - 1) * 300 + 800);
+            pendingTimeouts.push(t);
+
+        }, waitMore);
+        pendingTimeouts.push(t0);
+    });
+}
+
+function stopAllReelsNow() {
+    // Cancel all scheduled normal stops
+    pendingTimeouts.forEach(id => clearTimeout(id));
+    pendingTimeouts = [];
+
+    const result = pendingResult;
+    pendingResult = null;
+
+    // Turbo-speed every reel that is still spinning
+    for (let col = 0; col < REEL_COUNT; col++) {
+        const reel = reels[col];
+        if (reel.state === 'SPINNING' || reel.state === 'STOPPING') {
+            reel.state  = 'SPINNING';
+            reel.speed  = TURBO_SPEED;
+        }
+    }
+
+    // Settle wheel immediately
+    if (multiplierWheel) {
+        multiplierWheel.state.setAnimation(0, 'back fire loop', true);
+        multiplierLabel.text = `x${result.Multiplier}`;
+    }
+
+    // Stop reels sequentially but with tighter gaps and faster decel
+    for (let col = 0; col < REEL_COUNT; col++) {
+        const t = setTimeout(() => {
+            const reel = reels[col];
+            if (reel.state !== 'STOPPED' && reel.state !== 'IDLE') {
+                reel.targetSymbols = reels[col].targetSymbols;
+                reel.state     = 'STOPPING';
+                reel.stopTimer = 0;
+                reel.fastStop  = true;   // use shorter decel
+            }
+        }, 150 + col * 120);
+        pendingTimeouts.push(t);
+    }
+
+    const t = setTimeout(() => {
+        pendingTimeouts = [];
+        finishSpin(result);
+    }, 150 + (REEL_COUNT - 1) * 120 + 400);
+    pendingTimeouts.push(t);
+}
+
+function finishSpin(result) {
+    updateBalanceDisplay(result.Balance);
+
+    if (result.UserWin > 0) {
+        winText.text = `Win: ${result.UserWin.toFixed(2)}`;
+        winText.style.fill = 0xffd700;
+
+        multiplierLabel.text = `${result.UserWin.toFixed(2)}\nx${result.Multiplier}`;
+
+        const winCells = detectWins(result.Baraban);
+        playSymbolWinAnims(winCells, result.Baraban);
+        playWildExpand(result.Baraban, winCells);
+
+        setTimeout(() => {
+            playWinBanner(result.UserWin, BETS[currentBetIndex]);
+        }, 200);
+    }
+
+    spinning = false;
+    setSpinEnabled(true);
+}
+
+// ─────────────────────────────────────────────
+//  REEL SPIN STATE MACHINE
+// ─────────────────────────────────────────────
+const SPIN_SPEED   = 20;   // px per frame
+const TURBO_SPEED  = 55;   // px per frame when turbo-stopping
+const BOUNCE_DIST  = 18;   // px overshoot
+
+function startReelSpin(col) {
+    const reel = reels[col];
+    reel.state = 'SPINNING';
+    reel.speed = SPIN_SPEED;
+}
+
+function stopReel(col, targetSymbols) {
+    const reel = reels[col];
+    reel.targetSymbols = targetSymbols;
+    reel.state = 'STOPPING';
+    reel.stopTimer = 0;
+}
+
+// Called every ticker frame
+function updateReels(delta) {
+    for (let col = 0; col < REEL_COUNT; col++) {
+        const reel = reels[col];
+
+        if (reel.state === 'IDLE' || reel.state === 'STOPPED') continue;
+
+        if (reel.state === 'SPINNING') {
+            scrollStrip(reel, reel.speed * delta);
+        }
+
+        if (reel.state === 'STOPPING') {
+            reel.stopTimer += delta;
+            const decelFrames = reel.fastStop ? 10 : 25;
+            const topSpeed    = reel.fastStop ? TURBO_SPEED : SPIN_SPEED;
+            const progress    = Math.min(reel.stopTimer / decelFrames, 1);
+            const currentSpeed = topSpeed * (1 - easeOut(progress));
+            scrollStrip(reel, currentSpeed * delta);
+
+            if (progress >= 1) {
+                snapReelToTargets(reel);
+                reel.fastStop = false;
+                reel.state = 'BOUNCING';
+                reel.bounceProgress = 0;
+            }
+        }
+
+        if (reel.state === 'BOUNCING') {
+            reel.bounceProgress += delta / 8; // 8 frames for bounce
+            const bounce = Math.sin(reel.bounceProgress * Math.PI) * BOUNCE_DIST;
+            reel.strip.y = reel.stripY + bounce;
+
+            if (reel.bounceProgress >= 1) {
+                reel.strip.y = reel.stripY;
+                reel.state = 'STOPPED';
+            }
+        }
+    }
+}
+
+function scrollStrip(reel, amount) {
+    reel.stripY += amount;
+    reel.strip.y = reel.stripY;
+
+    // When any symbol scrolls past the bottom of the visible area, wrap it to top
+    const visibleBottom = ROW_COUNT * CELL_H;
+    for (let i = 0; i < reel.symbols.length; i++) {
+        const sym = reel.symbols[i];
+        const worldY = sym.sprite.y + reel.stripY;
+        if (worldY > visibleBottom + CELL_H) {
+            // Move to above the strip
+            sym.sprite.y -= reel.symbols.length * CELL_H;
+            // Assign new random symbol
+            const newId = randomSymbolId();
+            replaceSymbol(reel, i, newId);
+        }
+    }
+}
+
+function snapReelToTargets(reel) {
+    // Align the visible 3 rows to target symbols
+    // Visible slots = indices STRIP_EXTRA, STRIP_EXTRA+1, STRIP_EXTRA+2 of the strip
+    for (let row = 0; row < ROW_COUNT; row++) {
+        const idx = STRIP_EXTRA + row;
+        replaceSymbol(reel, idx, reel.targetSymbols[row]);
+        // Ensure Y position is correctly snapped
+        reel.symbols[idx].sprite.y = row * CELL_H;
+    }
+
+    // Reset strip y so visible symbols sit at y=0..2*CELL_H
+    reel.stripY = 0;
+    reel.strip.y = 0;
+
+    // Position extra symbols above
+    for (let i = 0; i < STRIP_EXTRA; i++) {
+        reel.symbols[i].sprite.y = (i - STRIP_EXTRA) * CELL_H;
+    }
+}
+
+function easeOut(t) {
+    return 1 - Math.pow(1 - t, 3);
+}
+
+// ─────────────────────────────────────────────
+//  WIN DETECTION
+// ─────────────────────────────────────────────
+function detectWins(baraban) {
+    // Build 2D board: board[col][row] = symId
+    const board = [];
+    for (let col = 0; col < REEL_COUNT; col++) {
+        board[col] = [
+            baraban[col * ROW_COUNT + 0],
+            baraban[col * ROW_COUNT + 1],
+            baraban[col * ROW_COUNT + 2],
+        ];
+    }
+
+    const winCells = new Set(); // "col,row" strings
+
+    for (const payline of PAYLINES) {
+        // Get symbol on this payline per reel
+        const lineSyms = payline.map((row, col) => board[col][row]);
+
+        // Find first non-wild symbol
+        const anchor = lineSyms.find(s => s !== 0);
+        if (anchor === undefined) {
+            // All wilds — count all 5
+            for (let col = 0; col < REEL_COUNT; col++) {
+                winCells.add(`${col},${payline[col]}`);
+            }
+            continue;
+        }
+
+        let count = 0;
+        for (let col = 0; col < REEL_COUNT; col++) {
+            const s = lineSyms[col];
+            if (s === anchor || s === 0) count++;
+            else break;
+        }
+
+        if (count >= 3) {
+            for (let col = 0; col < count; col++) {
+                winCells.add(`${col},${payline[col]}`);
+            }
+        }
+    }
+
+    return winCells;
+}
+
+// ─────────────────────────────────────────────
+//  SYMBOL WIN ANIMATIONS
+// ─────────────────────────────────────────────
+function playSymbolWinAnims(winCells, baraban) {
+    if (!resources.chiken || !resources.ferma) return;
+
+    for (const cellKey of winCells) {
+        const [col, row] = cellKey.split(',').map(Number);
+        const symId = baraban[col * ROW_COUNT + row];
+        const spineInfo = SYM_SPINE[symId];
+        if (!spineInfo) continue;
+
+        const spineData = resources[spineInfo.key].spineData;
+        if (!spineData) continue;
+
+        const anim = new PIXI.spine.Spine(spineData);
+
+        // Position over the cell center
+        const cx = BOARD_X + col * CELL_W + CELL_W / 2;
+        const cy = BOARD_Y + row * CELL_H + CELL_H / 2;
+        anim.x = cx;
+        anim.y = cy;
+
+        // Scale to fit cell
+        const bounds = anim.getBounds();
+        if (bounds.width > 0 && bounds.height > 0) {
+            const scale = Math.min(CELL_W / bounds.width, CELL_H / bounds.height) * 0.85;
+            anim.scale.set(scale);
+        }
+
+        anim.state.setAnimation(0, spineInfo.anim, false);
+        app.stage.addChild(anim);
+
+        anim.state.addListener({
+            complete: () => {
+                if (anim.parent) anim.parent.removeChild(anim);
+                anim.state.clearListeners();
+            }
+        });
+    }
+}
+
+// ─────────────────────────────────────────────
+//  WILD EXPAND ANIMATION
+// ─────────────────────────────────────────────
+function playWildExpand(baraban, winCells) {
+    if (!resources.chiken) return;
+
+    // Find all reels that have a Wild in a winning cell
+    const wildReels = new Set();
+    for (const cellKey of winCells) {
+        const [col, row] = cellKey.split(',').map(Number);
+        if (baraban[col * ROW_COUNT + row] === 0) {
+            wildReels.add(col);
+        }
+    }
+
+    for (const col of wildReels) {
+        const spineData = resources.chiken.spineData;
+        if (!spineData) continue;
+
+        const anim = new PIXI.spine.Spine(spineData);
+
+        // Center on the reel column, cover all 3 rows
+        anim.x = BOARD_X + col * CELL_W + CELL_W / 2;
+        anim.y = BOARD_Y + (ROW_COUNT * CELL_H) / 2;
+
+        const reelH = ROW_COUNT * CELL_H;
+        const bounds = anim.getBounds();
+        if (bounds.width > 0 && bounds.height > 0) {
+            const scale = Math.min(CELL_W / bounds.width, reelH / bounds.height) * 0.9;
+            anim.scale.set(scale);
+        }
+
+        // Play intro then expand
+        anim.state.setAnimation(0, 'kaci', false);
+        anim.state.addAnimation(0, 'kacis gashla', false, 0);
+        app.stage.addChild(anim);
+
+        anim.state.addListener({
+            complete: (entry) => {
+                if (entry.animation.name === 'kacis gashla') {
+                    if (anim.parent) anim.parent.removeChild(anim);
+                    anim.state.clearListeners();
+                }
+            }
+        });
+    }
+}
+
+// ─────────────────────────────────────────────
+//  GAME LOOP
+// ─────────────────────────────────────────────
+function gameLoop(delta) {
+    updateReels(delta);
+}

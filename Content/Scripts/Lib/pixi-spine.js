@@ -2080,8 +2080,6 @@ this.PIXI.spine = this.PIXI.spine || {};
                     cachedResource.onAfterMiddleware.add(done);
                 }
             } else {
-                // დამატება
-                slot.loader.count += 1;
                 loader.add(name, url, imageOptions, (resource) => {
                     if (!resource.error) {
                         if (line.indexOf('-pma.') >= 0) {
