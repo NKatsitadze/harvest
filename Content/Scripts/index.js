@@ -336,13 +336,31 @@ function buildWinBanner() {
 function playWinBanner(userWin, bet) {
     if (!winBannerSpine) return;
     const ratio = userWin / bet;
-    let anim = 'nice start';
-    if (ratio >= 30) anim = 'fantastic start';
-    else if (ratio >= 15) anim = 'super start';
-    else if (ratio >= 5)  anim = 'big start';
+    let animName = 'nice start';
+    if (ratio >= 30) animName = 'fantastic start';
+    else if (ratio >= 15) animName = 'super start';
+    else if (ratio >= 5)  animName = 'big start';
 
+    // Reset transform so getBounds works from a clean baseline
+    winBannerSpine.x = 0;
+    winBannerSpine.y = 0;
+    winBannerSpine.scale.set(1);
     winBannerSpine.visible = true;
-    winBannerSpine.state.setAnimation(0, anim, false);
+    winBannerSpine.state.setAnimation(0, animName, false);
+    winBannerSpine.update(0);
+
+    // Fit inside the canvas and center the visual content
+    const b = winBannerSpine.getBounds();
+    if (b.width > 0 && b.height > 0) {
+        const scale = Math.min(
+            (app.screen.width  * 0.85) / b.width,
+            (app.screen.height * 0.85) / b.height
+        );
+        winBannerSpine.scale.set(scale);
+        winBannerSpine.x = app.screen.width  / 2        - (b.x + b.width  / 2) * scale;
+        winBannerSpine.y = app.screen.height * 0.85   - (b.y + b.height / 2) * scale;
+    }
+
     winBannerSpine.state.addListener({
         complete: () => {
             if (winBannerSpine) winBannerSpine.visible = false;
@@ -793,7 +811,6 @@ function playSymbolWinAnims(winCells, baraban) {
     for (const cellKey of winCells) {
         const [col, row] = cellKey.split(',').map(Number);
         const symId = baraban[row * REEL_COUNT + col];
-        console.log("ID", symId)
         const spineInfo = SYM_SPINE[symId];
         if (!spineInfo) continue;
 
@@ -802,26 +819,39 @@ function playSymbolWinAnims(winCells, baraban) {
 
         const anim = new PIXI.spine.Spine(spineData);
 
-        // Position over the cell center
+        // Set animation and force-update so getBounds reflects the actual pose
+        anim.state.setAnimation(0, spineInfo.anim, false);
+        anim.update(0);
+
+        // Cell center in world space
         const cx = BOARD_X + col * CELL_W + CELL_W / 2;
         const cy = BOARD_Y + row * CELL_H + CELL_H / 2;
-        anim.x = cx;
-        anim.y = cy;
 
-        // Scale to fit cell
-        const bounds = anim.getBounds();
-        if (bounds.width > 0 && bounds.height > 0) {
-            const scale = Math.min(CELL_W / bounds.width, CELL_H / bounds.height) * 0.85;
+        // Measure content bounds at scale=1, position=(0,0).
+        // bounds.x/y are the offsets of the content from the spine's local origin.
+        const b = anim.getBounds();
+        if (b.width > 0 && b.height > 0) {
+            const scale = Math.min(CELL_W / b.width, CELL_H / b.height) * 0.85;
             anim.scale.set(scale);
+            // Shift so the scaled visual center lands exactly on the cell center
+            anim.x = cx - (b.x + b.width  / 2) * scale;
+            anim.y = cy - (b.y + b.height / 2) * scale;
+        } else {
+            anim.x = cx;
+            anim.y = cy;
         }
 
-        anim.state.setAnimation(0, spineInfo.anim, false);
+        // Hide original symbol while the win animation plays
+        const originalSprite = reels[col].symbols[STRIP_EXTRA + row].sprite;
+        originalSprite.visible = false;
+
         app.stage.addChild(anim);
 
         anim.state.addListener({
             complete: () => {
                 anim.state.clearListeners();
                 anim.visible = false;
+                originalSprite.visible = true;
                 app.ticker.addOnce(() => {
                     if (anim.parent) anim.parent.removeChild(anim);
                 });
@@ -851,20 +881,31 @@ function playWildExpand(baraban, winCells) {
 
         const anim = new PIXI.spine.Spine(spineData);
 
-        // Center on the reel column, cover all 3 rows
-        anim.x = BOARD_X + col * CELL_W + CELL_W / 2;
-        anim.y = BOARD_Y + (ROW_COUNT * CELL_H) / 2;
-
-        const reelH = ROW_COUNT * CELL_H;
-        const bounds = anim.getBounds();
-        if (bounds.width > 0 && bounds.height > 0) {
-            const scale = Math.min(CELL_W / bounds.width, reelH / bounds.height) * 0.9;
-            anim.scale.set(scale);
-        }
-
-        // Play intro then expand
+        // Set animation and force-update so getBounds reflects the actual pose
         anim.state.setAnimation(0, 'kaci', true);
         anim.state.addAnimation(0, 'kacis gashla', true, 0);
+        anim.update(0);
+
+        // Column center, vertically centred over all 3 rows
+        const cx = BOARD_X + col * CELL_W + CELL_W / 2;
+        const cy = BOARD_Y + (ROW_COUNT * CELL_H) / 2;
+        const reelH = ROW_COUNT * CELL_H;
+
+        const b = anim.getBounds();
+        if (b.width > 0 && b.height > 0) {
+            const scale = Math.min(CELL_W / b.width, reelH / b.height) * 0.9;
+            anim.scale.set(scale);
+            anim.x = cx - (b.x + b.width  / 2) * scale;
+            anim.y = cy - (b.y + b.height / 2) * scale;
+        } else {
+            anim.x = cx;
+            anim.y = cy;
+        }
+
+        // Hide all 3 symbols in this reel column while the expand plays
+        const colSprites = [0, 1, 2].map(r => reels[col].symbols[STRIP_EXTRA + r].sprite);
+        colSprites.forEach(s => s.visible = false);
+
         app.stage.addChild(anim);
 
         anim.state.addListener({
@@ -872,6 +913,7 @@ function playWildExpand(baraban, winCells) {
                 if (entry.animation.name === 'kacis gashla') {
                     anim.state.clearListeners();
                     anim.visible = false;
+                    colSprites.forEach(s => s.visible = true);
                     app.ticker.addOnce(() => {
                         if (anim.parent) anim.parent.removeChild(anim);
                     });
