@@ -22,6 +22,7 @@ const SYM_TEXTURE = {
     3: 'sym_a',
     4: 'sym_q',
     5: 'sym_j',
+    6: 'sym_sc2',
     7: 'sym_cow',
     8: 'sym_hen',
     9: 'sym_sheep',
@@ -30,16 +31,17 @@ const SYM_TEXTURE = {
 
 // Symbol ID → Spine skeleton key + animation name
 const SYM_SPINE = {
-    0:  { key: 'chiken', anim: 'kaci' },
-    1:  { key: 'ferma',  anim: '7'    },
-    2:  { key: 'ferma',  anim: 'k'    },
-    3:  { key: 'ferma',  anim: 'a'    },
-    4:  { key: 'ferma',  anim: 'q'    },
-    5:  { key: 'ferma',  anim: 'j'    },
-    7:  { key: 'chiken', anim: 'dzroxa' },
-    8:  { key: 'chiken', anim: 'chiken' },
-    9:  { key: 'chiken', anim: 'cxvari' },
-    10: { key: 'ferma',  anim: 'kalata' },
+    0:  { key: 'chiken', anim: 'kaci'    },
+    1:  { key: 'ferma',  anim: '7'       },
+    2:  { key: 'ferma',  anim: 'k'       },
+    3:  { key: 'ferma',  anim: 'a'       },
+    4:  { key: 'ferma',  anim: 'q'       },
+    5:  { key: 'ferma',  anim: 'j'       },
+    6:  { key: 'ferma',  anim: 'morwyva'      },
+    7:  { key: 'chiken', anim: 'dzroxa'  },
+    8:  { key: 'chiken', anim: 'chiken'  },
+    9:  { key: 'chiken', anim: 'cxvari'  },
+    10: { key: 'ferma',  anim: 'kalata'  },
 };
 
 // 10 paylines — each is [row for reel0, row for reel1, ..., row for reel4]
@@ -72,7 +74,7 @@ document.querySelector('.game-div').appendChild(app.view);
 // ─────────────────────────────────────────────
 PIXI.Loader.shared
     .add('bg',        'Content/Images/background.jpg')
-    .add('sym_wild',  'Content/Images/wild_character_symbol.png')
+    .add('sym_wild',  'Content/Images/wild_character_symbol 2.png')
     .add('sym_7',     'Content/Images/7.png')
     .add('sym_k',     'Content/Images/K.png')
     .add('sym_a',     'Content/Images/A.png')
@@ -82,6 +84,7 @@ PIXI.Loader.shared
     .add('sym_hen',   'Content/Images/hen_final_symbol.png')
     .add('sym_sheep', 'Content/Images/sheep_final_symbol.png')
     .add('sym_sc',    'Content/Images/kalati- scatter 2.png')
+    .add('sym_sc2',    'Content/Images/sarwyavi-scatter-1.png')
     .add('charcho',    'Content/Images/charcho.png')
     .add('click_btn',  'Content/Images/click.png')
     .add('shape6785',  'Content/Images/Shape 6785.png')
@@ -94,8 +97,8 @@ PIXI.Loader.shared
 // ─────────────────────────────────────────────
 //  GAME STATE
 // ─────────────────────────────────────────────
-let spinning     = false;
-let resources    = null;
+let spinning = false;
+let resources = null;
 
 // Reel objects: { container, strip, symbols[], state, speed, targetSymbols[], y }
 const reels = [];
@@ -271,7 +274,7 @@ function applyBoardInstant(baraban) {
         const reel = reels[col];
         const visibleStart = STRIP_EXTRA; // symbols[STRIP_EXTRA..STRIP_EXTRA+2] are visible
         for (let row = 0; row < ROW_COUNT; row++) {
-            const symId = baraban[col * ROW_COUNT + row];
+            const symId = baraban[row * REEL_COUNT + col];
             replaceSymbol(reel, visibleStart + row, symId);
         }
     }
@@ -295,12 +298,12 @@ function buildMultiplierWheel() {
     if (!resources.multiplayer || !resources.multiplayer.spineData) return;
 
     multiplierWheel = new PIXI.spine.Spine(resources.multiplayer.spineData);
-    multiplierWheel.x = app.screen.width / 2;
-    multiplierWheel.y = 80;
+    multiplierWheel.x = app.screen.width / 2 - 150;
+    multiplierWheel.y = 50;
 
     const bounds = multiplierWheel.getBounds();
     const scale  = Math.min(300 / bounds.width, 100 / bounds.height);
-    multiplierWheel.scale.set(scale * 0.6);
+    multiplierWheel.scale.set(scale * 1);
 
     multiplierWheel.state.setAnimation(0, 'back fire loop', true);
     app.stage.addChild(multiplierWheel);
@@ -506,9 +509,9 @@ function doSpin() {
         // Store targets on each reel immediately so stop-on-demand works
         for (let col = 0; col < REEL_COUNT; col++) {
             reels[col].targetSymbols = [
-                result.Baraban[col * ROW_COUNT + 0],
-                result.Baraban[col * ROW_COUNT + 1],
-                result.Baraban[col * ROW_COUNT + 2],
+                result.Baraban[0 * REEL_COUNT + col],
+                result.Baraban[1 * REEL_COUNT + col],
+                result.Baraban[2 * REEL_COUNT + col],
             ];
         }
         pendingResult = result;
@@ -719,24 +722,45 @@ function detectWins(baraban) {
     const board = [];
     for (let col = 0; col < REEL_COUNT; col++) {
         board[col] = [
-            baraban[col * ROW_COUNT + 0],
-            baraban[col * ROW_COUNT + 1],
-            baraban[col * ROW_COUNT + 2],
+            baraban[0 * REEL_COUNT + col],
+            baraban[1 * REEL_COUNT + col],
+            baraban[2 * REEL_COUNT + col],
         ];
     }
 
     const winCells = new Set(); // "col,row" strings
 
+    // ── Scatter wins (symbol 10 wins anywhere on the board, not on paylines) ──
+    const scatterCells = [];
+    for (let col = 0; col < REEL_COUNT; col++) {
+        for (let row = 0; row < ROW_COUNT; row++) {
+            if (board[col][row] === 10) scatterCells.push(`${col},${row}`);
+        }
+    }
+    if (scatterCells.length >= 3) {
+        scatterCells.forEach(c => winCells.add(c));
+    }
+
+    // ── Payline wins ──
     for (const payline of PAYLINES) {
         // Get symbol on this payline per reel
         const lineSyms = payline.map((row, col) => board[col][row]);
 
-        // Find first non-wild symbol
-        const anchor = lineSyms.find(s => s !== 0);
+        // Find first non-wild, non-scatter symbol — scatter never anchors a payline
+        const anchor = lineSyms.find(s => s !== 0 && s !== 10);
+
         if (anchor === undefined) {
-            // All wilds — count all 5
+            // No regular symbol found: count consecutive wilds from the left
+            // (a scatter in the chain breaks it — scatters don't substitute on paylines)
+            let count = 0;
             for (let col = 0; col < REEL_COUNT; col++) {
-                winCells.add(`${col},${payline[col]}`);
+                if (lineSyms[col] === 0) count++;
+                else break;
+            }
+            if (count >= 3) {
+                for (let col = 0; col < count; col++) {
+                    winCells.add(`${col},${payline[col]}`);
+                }
             }
             continue;
         }
@@ -744,8 +768,8 @@ function detectWins(baraban) {
         let count = 0;
         for (let col = 0; col < REEL_COUNT; col++) {
             const s = lineSyms[col];
-            if (s === anchor || s === 0) count++;
-            else break;
+            if (s === anchor || s === 0) count++;  // wild (0) substitutes for anchor
+            else break;                             // scatter or different symbol breaks chain
         }
 
         if (count >= 3) {
@@ -762,11 +786,14 @@ function detectWins(baraban) {
 //  SYMBOL WIN ANIMATIONS
 // ─────────────────────────────────────────────
 function playSymbolWinAnims(winCells, baraban) {
+    // console.log('Winning cells:', winCells);
+    // console.log('baraban:', baraban);
     if (!resources.chiken || !resources.ferma) return;
 
     for (const cellKey of winCells) {
         const [col, row] = cellKey.split(',').map(Number);
-        const symId = baraban[col * ROW_COUNT + row];
+        const symId = baraban[row * REEL_COUNT + col];
+        console.log("ID", symId)
         const spineInfo = SYM_SPINE[symId];
         if (!spineInfo) continue;
 
@@ -793,8 +820,11 @@ function playSymbolWinAnims(winCells, baraban) {
 
         anim.state.addListener({
             complete: () => {
-                if (anim.parent) anim.parent.removeChild(anim);
                 anim.state.clearListeners();
+                anim.visible = false;
+                app.ticker.addOnce(() => {
+                    if (anim.parent) anim.parent.removeChild(anim);
+                });
             }
         });
     }
@@ -810,7 +840,7 @@ function playWildExpand(baraban, winCells) {
     const wildReels = new Set();
     for (const cellKey of winCells) {
         const [col, row] = cellKey.split(',').map(Number);
-        if (baraban[col * ROW_COUNT + row] === 0) {
+        if (baraban[row * REEL_COUNT + col] === 0) {
             wildReels.add(col);
         }
     }
@@ -833,15 +863,18 @@ function playWildExpand(baraban, winCells) {
         }
 
         // Play intro then expand
-        anim.state.setAnimation(0, 'kaci', false);
-        anim.state.addAnimation(0, 'kacis gashla', false, 0);
+        anim.state.setAnimation(0, 'kaci', true);
+        anim.state.addAnimation(0, 'kacis gashla', true, 0);
         app.stage.addChild(anim);
 
         anim.state.addListener({
             complete: (entry) => {
                 if (entry.animation.name === 'kacis gashla') {
-                    if (anim.parent) anim.parent.removeChild(anim);
                     anim.state.clearListeners();
+                    anim.visible = false;
+                    app.ticker.addOnce(() => {
+                        if (anim.parent) anim.parent.removeChild(anim);
+                    });
                 }
             }
         });
