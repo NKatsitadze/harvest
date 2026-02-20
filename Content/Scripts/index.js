@@ -86,6 +86,7 @@ PIXI.Loader.shared
     .add('sym_sc',    'Content/Images/kalati- scatter 2.png')
     .add('sym_sc2',    'Content/Images/sarwyavi-scatter-1.png')
     .add('charcho',    'Content/Images/charcho.png')
+    .add('layer685',   'Content/Images/Layer 685.png')
     .add('click_btn',  'Content/Images/click.png')
     .add('shape6785',  'Content/Images/Shape 6785.png')
     .add('multiplayer','Content/Images/Spines/Multiplayer/multiplayer.json')
@@ -213,6 +214,17 @@ function buildReels() {
     frame.width  = frameW;
     frame.height = frameH;
     app.stage.addChild(frame);
+
+    // Layer 685 — decorative strip across the top of the frame
+    if (resources.layer685) {
+        const layer685 = new PIXI.Sprite(resources.layer685.texture);
+        layer685.anchor.set(0, 0);
+        layer685.width = frameW;
+        layer685.x = FRAME_X + 130;
+        layer685.y = FRAME_Y - 100;
+        layer685.scale.set(0.52)
+        app.stage.addChild(layer685);
+    }
 }
 
 function makeSymbolSprite(symId) {
