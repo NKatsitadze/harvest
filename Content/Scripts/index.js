@@ -334,12 +334,26 @@ function buildWinBanner() {
 }
 
 function playWinBanner(userWin, bet) {
-    if (!winBannerSpine) return;
+    if (!winBannerSpine) {
+        setSpinEnabled(true);
+        return;
+    }
     const ratio = userWin / bet;
-    let animName = 'nice start';
-    if (ratio >= 30) animName = 'fantastic start';
+
+    // Only show banner for meaningful wins (5x bet or more)
+    if (ratio < 5) {
+        setSpinEnabled(true);
+        return;
+    }
+
+    let animName;
+    if (ratio >= 30)      animName = 'fantastic start';
     else if (ratio >= 15) animName = 'super start';
-    else if (ratio >= 5)  animName = 'big start';
+    else                  animName = 'big start';
+
+    // Bring banner on top of all symbol win animations
+    app.stage.removeChild(winBannerSpine);
+    app.stage.addChild(winBannerSpine);
 
     // Reset transform so getBounds works from a clean baseline
     winBannerSpine.x = 0;
@@ -357,14 +371,23 @@ function playWinBanner(userWin, bet) {
             (app.screen.height * 0.85) / b.height
         );
         winBannerSpine.scale.set(scale);
-        winBannerSpine.x = app.screen.width  / 2        - (b.x + b.width  / 2) * scale;
+        winBannerSpine.x = app.screen.width  / 2      - (b.x + b.width  / 2) * scale;
         winBannerSpine.y = app.screen.height * 0.85   - (b.y + b.height / 2) * scale;
     }
 
+    function dismissBanner() {
+        winBannerSpine.visible = false;
+        winBannerSpine.state.clearListeners();
+        setSpinEnabled(true);
+    }
+
+    // Auto-dismiss after 2 seconds regardless of animation length
+    const autoDismiss = setTimeout(dismissBanner, 3000);
+
     winBannerSpine.state.addListener({
         complete: () => {
-            if (winBannerSpine) winBannerSpine.visible = false;
-            winBannerSpine.state.clearListeners();
+            clearTimeout(autoDismiss);
+            dismissBanner();
         }
     });
 }
@@ -485,6 +508,17 @@ function setSpinEnabled(enabled) {
 // ─────────────────────────────────────────────
 let pendingResult   = null;   // API result waiting to be applied
 let pendingTimeouts = [];     // all scheduled timeout IDs for current spin
+let activeWinAnims  = [];     // win/wild spine anims currently on stage
+
+function clearActiveWinAnims() {
+    for (const { anim, sprites } of activeWinAnims) {
+        anim.state.clearListeners();
+        anim.visible = false;
+        if (anim.parent) anim.parent.removeChild(anim);
+        if (sprites) sprites.forEach(s => s.visible = true);
+    }
+    activeWinAnims = [];
+}
 
 function doSpin() {
     // Second click while spinning — stop all reels instantly if result is ready
@@ -492,6 +526,9 @@ function doSpin() {
         if (pendingResult) stopAllReelsNow();
         return;
     }
+
+    // Clear any leftover win animations from the previous round
+    clearActiveWinAnims();
 
     spinning = true;
     pendingResult = null;
@@ -620,13 +657,15 @@ function finishSpin(result) {
         playSymbolWinAnims(winCells, result.Baraban);
         playWildExpand(result.Baraban, winCells);
 
+        spinning = false;
+        setSpinEnabled(false); // locked until win banner finishes
         setTimeout(() => {
             playWinBanner(result.UserWin, BETS[currentBetIndex]);
         }, 200);
+    } else {
+        spinning = false;
+        setSpinEnabled(true);
     }
-
-    spinning = false;
-    setSpinEnabled(true);
 }
 
 // ─────────────────────────────────────────────
@@ -846,12 +885,14 @@ function playSymbolWinAnims(winCells, baraban) {
         originalSprite.visible = false;
 
         app.stage.addChild(anim);
+        activeWinAnims.push({ anim, sprites: [originalSprite] });
 
         anim.state.addListener({
             complete: () => {
                 anim.state.clearListeners();
                 anim.visible = false;
                 originalSprite.visible = true;
+                activeWinAnims = activeWinAnims.filter(e => e.anim !== anim);
                 app.ticker.addOnce(() => {
                     if (anim.parent) anim.parent.removeChild(anim);
                 });
@@ -907,6 +948,7 @@ function playWildExpand(baraban, winCells) {
         colSprites.forEach(s => s.visible = false);
 
         app.stage.addChild(anim);
+        activeWinAnims.push({ anim, sprites: colSprites });
 
         anim.state.addListener({
             complete: (entry) => {
@@ -914,6 +956,7 @@ function playWildExpand(baraban, winCells) {
                     anim.state.clearListeners();
                     anim.visible = false;
                     colSprites.forEach(s => s.visible = true);
+                    activeWinAnims = activeWinAnims.filter(e => e.anim !== anim);
                     app.ticker.addOnce(() => {
                         if (anim.parent) anim.parent.removeChild(anim);
                     });
