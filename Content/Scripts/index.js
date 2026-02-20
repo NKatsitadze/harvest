@@ -870,7 +870,7 @@ function playSymbolWinAnims(winCells, baraban) {
         // bounds.x/y are the offsets of the content from the spine's local origin.
         const b = anim.getBounds();
         if (b.width > 0 && b.height > 0) {
-            const scale = Math.min(CELL_W / b.width, CELL_H / b.height) * 0.85;
+            const scale = Math.min(CELL_W / b.width, CELL_H / b.height) * 1.35;
             anim.scale.set(scale);
             // Shift so the scaled visual center lands exactly on the cell center
             anim.x = cx - (b.x + b.width  / 2) * scale;
