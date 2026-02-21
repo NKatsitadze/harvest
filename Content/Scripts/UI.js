@@ -21,10 +21,13 @@ class UI {
         this._betText     = null;
         this._spinBtn     = null;
         this._spinBtnBg   = null;
+        this._errorText   = null;
         this._betIndex    = config.defaultBetIndex;
 
         /** Fired when the player presses Spin. */
         this.onSpin = null;
+        /** Fired when the player changes the bet, so Game can re-check spin availability. */
+        this.onBetChange = null;
     }
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
@@ -49,6 +52,16 @@ class UI {
     resetWin() {
         this._winText.text       = '0.00';
         this._winText.style.fill = 0xffffff;
+    }
+
+    showError(msg) {
+        this._errorText.text    = msg;
+        this._errorText.visible = true;
+    }
+
+    clearError() {
+        this._errorText.visible = false;
+        this._errorText.text    = '';
     }
 
     /** Enable / disable the spin button.  Also resets tint to white. */
@@ -90,6 +103,7 @@ class UI {
 
         this._buildBetArrows(betBox, boxW, boxH);
         this._buildSpinButton(panelY);
+        this._buildErrorText(panelY);
     }
 
     /**
@@ -193,9 +207,28 @@ class UI {
 
     // ── Private — helpers ─────────────────────────────────────────────────────
 
+    _buildErrorText(panelY) {
+        const { app: { width } } = this._cfg;
+        const t = new PIXI.Text('', {
+            fontSize:        13,
+            fill:            0xff4444,
+            fontWeight:      'bold',
+            align:           'center',
+            stroke:          0x000000,
+            strokeThickness: 3,
+        });
+        t.anchor.set(0.5);
+        t.x       = width / 2;
+        t.y       = panelY - 18;
+        t.visible = false;
+        this._container.addChild(t);
+        this._errorText = t;
+    }
+
     _changeBet(dir) {
         const { bets } = this._cfg;
         this._betIndex     = Utils.clamp(this._betIndex + dir, 0, bets.length - 1);
         this._betText.text = `${this.currentBet}`;
+        if (this.onBetChange) this.onBetChange();
     }
 }

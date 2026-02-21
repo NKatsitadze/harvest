@@ -55,16 +55,20 @@ class Game {
         this._ui.init(stage);
 
         // Wire UI events
-        this._ui.onSpin = () => this._handleSpinPress();
+        this._ui.onSpin      = () => this._handleSpinPress();
+        this._ui.onBetChange = () => this._updateSpinAvailability();
 
-        // Win banner re-enables spin when it finishes
-        this._winBanner.onDismiss = () => this._ui.setSpinEnabled(true);
+        // Win banner re-enables spin when it finishes (still subject to balance check)
+        this._winBanner.onDismiss = () => this._updateSpinAvailability();
 
         // Fetch initial board state (no bet — just for display)
         GetBoard().then(result => {
             this._balance = result.Balance;
             this._ui.setBalance(this._balance);
             this._reelSet.applyBoardInstant(result.Baraban);
+            this._updateSpinAvailability();
+        }).catch(() => {
+            this._ui.showError('Failed to load game. Please refresh.');
         });
 
         // Start the game loop
@@ -90,6 +94,8 @@ class Game {
     }
 
     _startSpin() {
+        this._ui.clearError();
+
         // Clear any leftover win visuals from the previous round
         this._winAnimations.clearAll();
 
@@ -111,6 +117,11 @@ class Game {
         const { minDurationMs } = this._cfg.spin;
 
         GetBoard(bet).then(result => {
+            if (result.ErrorMessage) {
+                this._onSpinError(bet, result.ErrorMessage);
+                return;
+            }
+
             // Store targets immediately so forced-stop works
             this._reelSet.setTargets(result.Baraban);
             this._pendingResult = result;
@@ -122,6 +133,8 @@ class Game {
             }, waitMore);
 
             this._pendingTimeouts.push(t0);
+        }).catch(() => {
+            this._onSpinError(bet, 'Connection error. Please try again.');
         });
     }
 
@@ -172,6 +185,49 @@ class Game {
 
     // ── Result handling (display logic delegated to subsystems) ───────────────
 
+    /**
+     * Called on any API failure (network error or server ErrorMessage).
+     * Turbo-stops the reels with a random board, restores the deducted bet,
+     * and shows the error message so the player can spin again.
+     */
+    _onSpinError(bet, msg) {
+        this._pendingTimeouts.forEach(id => clearTimeout(id));
+        this._pendingTimeouts = [];
+        this._pendingResult   = null;
+
+        // Give reels a random safe board so they can snap cleanly
+        const { count: reelCount, rows: rowCount } = this._cfg.reels;
+        const dummyBaraban = Array.from(
+            { length: reelCount * rowCount },
+            () => Math.floor(Math.random() * 8) + 1   // symbols 1-8, no wild/scatter
+        );
+        this._reelSet.setTargets(dummyBaraban);
+        this._reelSet.turboAll();
+
+        const { turboStopGapMs, turboFinishDelayMs } = this._cfg.spin;
+
+        for (let col = 0; col < reelCount; col++) {
+            const t = setTimeout(
+                () => this._reelSet.stopReel(col, true),
+                150 + col * turboStopGapMs
+            );
+            this._pendingTimeouts.push(t);
+        }
+
+        const t = setTimeout(() => {
+            this._pendingTimeouts = [];
+            this._spinning        = false;
+            this._balance        += bet;   // restore the optimistic deduction
+            this._ui.setBalance(this._balance);
+            this._ui.setSpinHighlight(false);
+            this._updateSpinAvailability();
+            this._ui.showError(msg);
+        }, 150 + (reelCount - 1) * turboStopGapMs + turboFinishDelayMs);
+
+        this._pendingTimeouts.push(t);
+        this._multiplierWheel.stopAt(1);
+    }
+
     _onSpinComplete(result) {
         this._spinning = false;
 
@@ -191,7 +247,12 @@ class Game {
             this._ui.setSpinEnabled(false);
             setTimeout(() => this._winBanner.play(result.UserWin, this._ui.currentBet), 200);
         } else {
-            this._ui.setSpinEnabled(true);
+            this._updateSpinAvailability();
         }
+    }
+
+    /** Enable spin only when balance covers the current bet. */
+    _updateSpinAvailability() {
+        this._ui.setSpinEnabled(this._balance >= this._ui.currentBet);
     }
 }
