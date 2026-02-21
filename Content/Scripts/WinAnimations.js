@@ -19,6 +19,7 @@ class WinAnimations {
         this._app      = app;
         this._stage    = null;
         this._active   = [];   // [{ anim: PIXI.spine.Spine, sprites: PIXI.Container[] }]
+        this._lines    = [];   // PIXI.Graphics objects for payline overlays
     }
 
     /** Attach to stage.  Call once during Game.init(). */
@@ -40,6 +41,71 @@ class WinAnimations {
             if (sprites) sprites.forEach(s => s.visible = true);
         }
         this._active = [];
+
+        for (const g of this._lines) {
+            if (g.parent) g.parent.removeChild(g);
+            g.destroy();
+        }
+        this._lines = [];
+    }
+
+    /**
+     * Draw a glowing coloured line for each winning payline.
+     * Each line has a wide soft glow layer, a crisp main stroke, and a
+     * filled dot with a white centre at every matching cell.
+     *
+     * @param {{ index: number, payline: number[], count: number }[]} winningLines
+     */
+    playPaylines(winningLines) {
+        if (!winningLines.length) return;
+
+        const { _cfg: cfg, _stage: stage } = this;
+        const { cellW, cellH }             = cfg.reels;
+        const { board: { x: bx, y: by } } = cfg.layout;
+
+        // One distinct colour per payline (10 paylines → 10 colours)
+        const COLORS = [
+            0xff3333, 0x3399ff, 0x33cc44, 0xffcc00, 0xff33ff,
+            0x00dddd, 0xff8800, 0xff88bb, 0xaa44ff, 0xccff33,
+        ];
+
+        for (const { index, payline, count } of winningLines) {
+            const color = COLORS[index % COLORS.length];
+            const g     = new PIXI.Graphics();
+
+            // Helper: pixel centre of a given (col, payline-row) cell
+            const cx = col => bx + col * cellW + cellW / 2;
+            const cy = col => by + payline[col] * cellH + cellH / 2;
+
+            // ── Glow pass (thick, low alpha) ──────────────────────────────
+            g.lineStyle(12, color, 0.2);
+            for (let col = 0; col < count; col++) {
+                col === 0 ? g.moveTo(cx(col), cy(col))
+                          : g.lineTo(cx(col), cy(col));
+            }
+
+            // ── Main line ─────────────────────────────────────────────────
+            g.lineStyle(3, color, 0.9);
+            for (let col = 0; col < count; col++) {
+                col === 0 ? g.moveTo(cx(col), cy(col))
+                          : g.lineTo(cx(col), cy(col));
+            }
+
+            // ── Node dots with white centre ───────────────────────────────
+            g.lineStyle(0);
+            for (let col = 0; col < count; col++) {
+                g.beginFill(color, 0.9);
+                g.drawCircle(cx(col), cy(col), 7);
+                g.endFill();
+
+                g.beginFill(0xffffff, 1);
+                g.drawCircle(cx(col), cy(col), 3);
+                g.endFill();
+            }
+
+            stage.addChild(g);
+            this._lines.push(g);
+        }
     }
 
     /** Play per-symbol win Spine animations for every winning cell. */

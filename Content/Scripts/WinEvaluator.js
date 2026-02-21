@@ -39,6 +39,48 @@ class WinEvaluator {
         return winCells;
     }
 
+    /**
+     * Returns every payline that produced a win, with the number of matching
+     * columns from the left.  Used by WinAnimations to draw the payline paths.
+     *
+     * @param  {number[]} baraban
+     * @returns {{ index: number, payline: number[], count: number }[]}
+     */
+    getWinningLines(baraban) {
+        const { count: reelCount, rows: rowCount } = this._cfg.reels;
+        const { paylines } = this._cfg;
+
+        const board = [];
+        for (let col = 0; col < reelCount; col++) {
+            board[col] = [];
+            for (let row = 0; row < rowCount; row++) {
+                board[col][row] = baraban[row * reelCount + col];
+            }
+        }
+
+        const result = [];
+        for (let i = 0; i < paylines.length; i++) {
+            const payline = paylines[i];
+            const lineSyms = payline.map((row, col) => board[col][row]);
+            const anchor   = lineSyms.find(s => s !== 0 && s !== 10);
+
+            let count = 0;
+            if (anchor === undefined) {
+                for (let col = 0; col < reelCount; col++) {
+                    if (lineSyms[col] === 0) count++; else break;
+                }
+            } else {
+                for (let col = 0; col < reelCount; col++) {
+                    if (lineSyms[col] === anchor || lineSyms[col] === 0) count++; else break;
+                }
+            }
+
+            if (count >= 3) result.push({ index: i, payline, count });
+        }
+
+        return result;
+    }
+
     // ── Private ───────────────────────────────────────────────────────────────
 
     /** Symbol 10 = scatter.  3+ anywhere on board = win. */

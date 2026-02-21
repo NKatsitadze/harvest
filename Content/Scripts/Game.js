@@ -239,7 +239,9 @@ class Game {
             this._ui.setWin(result.UserWin);
             this._multiplierWheel.showWinResult(result.UserWin, result.Multiplier);
 
-            const winCells = this._winEvaluator.evaluate(result.Baraban);
+            const winCells  = this._winEvaluator.evaluate(result.Baraban);
+            const winLines  = this._winEvaluator.getWinningLines(result.Baraban);
+            this._winAnimations.playPaylines(winLines);         // drawn first → behind symbol anims
             this._winAnimations.playSymbolWins(winCells, result.Baraban);
             this._winAnimations.playWildExpand(result.Baraban, winCells);
 
