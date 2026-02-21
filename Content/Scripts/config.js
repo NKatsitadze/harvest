@@ -1,7 +1,3 @@
-// =============================================================================
-//  CONFIG — single source of truth for all tunable game values
-//  Adjust anything here; no hunting through game logic files required.
-// =============================================================================
 const CONFIG = {
 
     // ── Application ──────────────────────────────────────────────────────────
