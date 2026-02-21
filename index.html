@@ -3,15 +3,35 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Document</title>
+    <title>Slot Game</title>
 </head>
 <body>
     <div class="game-div"></div>
 
+    <!-- ── Third-party libraries ─────────────────────────────────────── -->
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
     <script src="./Content/Scripts/Lib/pixi.js"></script>
     <script src="./Content/Scripts/Lib/pixi-spine.js"></script>
+
+    <!-- ── Fake API (replace with real server integration) ───────────── -->
     <script src="./Content/Scripts/Api/fake.api.js"></script>
+
+    <!-- ── Game scripts (load order matters — dependencies first) ────── -->
+    <script src="./Content/Scripts/config.js"></script>
+    <script src="./Content/Scripts/manifest.js"></script>
+    <script src="./Content/Scripts/utils.js"></script>
+    <script src="./Content/Scripts/SymbolPool.js"></script>
+    <script src="./Content/Scripts/Reel.js"></script>
+    <script src="./Content/Scripts/ReelSet.js"></script>
+    <script src="./Content/Scripts/WinEvaluator.js"></script>
+    <script src="./Content/Scripts/WinAnimations.js"></script>
+    <script src="./Content/Scripts/WinBanner.js"></script>
+    <script src="./Content/Scripts/MultiplierWheel.js"></script>
+    <script src="./Content/Scripts/UI.js"></script>
+    <script src="./Content/Scripts/SceneBuilder.js"></script>
+    <script src="./Content/Scripts/Game.js"></script>
+
+    <!-- ── Entry point (must be last) ───────────────────────────────── -->
     <script src="./Content/Scripts/index.js"></script>
 </body>
 </html>
