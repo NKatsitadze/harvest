@@ -28,11 +28,32 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
+// ── Loading screen ────────────────────────────────────────────────────────
+const _loadFill    = document.getElementById('loading-fill');
+const _loadPercent = document.getElementById('loading-percent');
+
+function _setLoadProgress(pct) {
+    _loadFill.style.width        = pct + '%';
+    _loadPercent.textContent     = pct + '%';
+}
+
+function _hideLoadScreen() {
+    const screen = document.getElementById('loading-screen');
+    screen.classList.add('fade-out');
+    screen.addEventListener('transitionend', () => screen.remove(), { once: true });
+}
+
 // Register every asset from the manifest then boot the game
 const loader = PIXI.Loader.shared;
 ASSET_MANIFEST.forEach(({ key, url }) => loader.add(key, url));
 
+loader.onProgress.add(({ progress }) => _setLoadProgress(Math.round(progress)));
+
 loader.load((_loader, resources) => {
-    const game = new Game(app, resources);
-    game.init();
+    _setLoadProgress(100);
+    setTimeout(() => {
+        _hideLoadScreen();
+        const game = new Game(app, resources);
+        game.init();
+    }, 400);   // brief pause at 100% so the full bar is visible before fading
 });

@@ -41,7 +41,7 @@ const allWinLinesVariants = variants.map(v => replaceOnes(winExampleArray, v));
 let winCombinationCouter = 0;
 
 const MachineInfo = {
-    Balance: 10,
+    Balance: 1000,
     Baraban: [1, 6, 1, 2, 4, 6, 8, 8, 2, 4, 2, 4, 5, 2, 4],
     UserWin: 0,
     Multiplier: 1,
