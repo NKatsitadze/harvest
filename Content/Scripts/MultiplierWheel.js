@@ -34,9 +34,7 @@ class MultiplierWheel {
 
     /** Build all display objects and attach to stage. */
     init(stage) {
-        this._buildSpine(stage);
         this._buildLabel(stage);
-        this._buildWinnersSprite(stage);
     }
 
     // ── Public API ────────────────────────────────────────────────────────────
@@ -90,21 +88,6 @@ class MultiplierWheel {
 
     // ── Private ───────────────────────────────────────────────────────────────
 
-    _buildSpine(stage) {
-        const { resources: res, _cfg: cfg } = { resources: this._res, _cfg: this._cfg };
-        if (!res.multiplayer || !res.multiplayer.spineData) return;
-
-        this._spine = new PIXI.spine.Spine(res.multiplayer.spineData);
-        const { x, y } = cfg.layout.multiplierSpine;
-        this._spine.x = x;
-        this._spine.y = y;
-
-        const b     = this._spine.getBounds();
-        const scale = Math.min(300 / b.width, 100 / b.height);
-        this._spine.scale.set(scale);
-        this._spine.state.setAnimation(0, 'back fire loop', true);
-        stage.addChild(this._spine);
-    }
 
     _buildLabel(stage) {
         const { x, y } = this._cfg.layout.multiplierLabel;
@@ -120,18 +103,6 @@ class MultiplierWheel {
         this._label.x = x;
         this._label.y = y;
         stage.addChild(this._label);
-    }
-
-    _buildWinnersSprite(stage) {
-        if (!this._res.winners) return;
-        const { x, y, size } = this._cfg.layout.winnersSprite;
-        this._sprite        = new PIXI.Sprite(this._res.winners.texture);
-        this._sprite.anchor.set(0.5);
-        this._sprite.width  = size;
-        this._sprite.height = size;
-        this._sprite.x      = x;
-        this._sprite.y      = y;
-        stage.addChild(this._sprite);
     }
 
     /**

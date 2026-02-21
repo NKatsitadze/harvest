@@ -26,10 +26,9 @@ const ASSET_MANIFEST = [
     // ── UI ────────────────────────────────────────────────────────────────────
     { key: 'click_btn',   url: 'Content/Images/click.png' },
     { key: 'shape6785',   url: 'Content/Images/Shape 6785.png' },
-    { key: 'winners',     url: 'Content/Images/Winners.png' },
 
     // ── Spine skeletons ───────────────────────────────────────────────────────
-    { key: 'multiplayer', url: 'Content/Images/Spines/Multiplayer/multiplayer.json' },
+    // { key: 'multiplayer', url: 'Content/Images/Spines/Multiplayer/multiplayer.json' },
     { key: 'wins',        url: 'Content/Images/Spines/Win/wins.json' },
     { key: 'chiken',      url: 'Content/Images/Spines/Box/chiken.json' },
     { key: 'ferma',       url: 'Content/Images/Spines/Box/ferma.json' },
