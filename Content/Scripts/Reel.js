@@ -35,6 +35,7 @@ class Reel {
         this._stopTimer   = 0;
         this._bounceProgress = 0;
         this._fastStop    = false;
+        this._rowSlots    = null;   // set after each snap; maps row → _symbols index
 
         this._buildDisplay(parent);
     }
@@ -67,6 +68,7 @@ class Reel {
 
     /** Apply a baraban board instantly without animation (used on initial load). */
     applyInstant(baraban) {
+        this._rowSlots = null;   // _stripY is 0; default index mapping is correct
         const { count, rows, stripExtra } = this._cfg.reels;
         for (let row = 0; row < rows; row++) {
             const symId = baraban[row * count + this._col];
@@ -94,6 +96,11 @@ class Reel {
 
     /** Return the visible symbol entry { sprite, symId } at a given row. */
     getVisibleSymbol(row) {
+        // After a spin, _rowSlots maps each visual row to the correct _symbols index.
+        // Before any spin (_stripY === 0), the default stripExtra + row mapping is valid.
+        if (this._rowSlots && this._rowSlots[row] !== -1) {
+            return this._symbols[this._rowSlots[row]];
+        }
         return this._symbols[this._cfg.reels.stripExtra + row];
     }
 
@@ -208,6 +215,9 @@ class Reel {
                 this._swapSymbol(rowSlots[row], this.targetSymbols[row]);
             }
         }
+
+        // Persist the row→index mapping so getVisibleSymbol returns the correct sprite
+        this._rowSlots = rowSlots;
     }
 
     /**
