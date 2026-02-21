@@ -95,6 +95,11 @@ class UI {
         this._spinBtnBg.tint     = enabled ? 0xffffff : 0x888888;
     }
 
+    /** Whether the spin button is currently interactive. */
+    get spinEnabled() {
+        return this._spinBtn ? this._spinBtn.interactive : false;
+    }
+
     /** Highlight the spin button in orange ("click to stop" state). */
     setSpinHighlight(on) {
         this._spinBtnBg.tint = on ? 0xffaa00 : 0xffffff;

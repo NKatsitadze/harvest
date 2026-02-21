@@ -61,11 +61,15 @@ class Game {
         // Win banner re-enables spin when it finishes (still subject to balance check)
         this._winBanner.onDismiss = () => this._updateSpinAvailability();
 
-        // Keyboard shortcut: Space or Enter triggers spin
+        // Keyboard shortcut: Space or Enter triggers spin.
+        // Allow during an active spin (turbo-stop), but block when spin is
+        // disabled (e.g. while the win banner is on screen).
         window.addEventListener('keydown', e => {
             if (e.code === 'Space' || e.code === 'Enter') {
                 e.preventDefault();
-                this._handleSpinPress();
+                if (this._spinning || this._ui.spinEnabled) {
+                    this._handleSpinPress();
+                }
             }
         });
 
