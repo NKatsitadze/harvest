@@ -24,8 +24,9 @@ const ASSET_MANIFEST = [
     { key: 'layer685',    url: 'Content/Images/Layer 685.png' },
 
     // ── UI ────────────────────────────────────────────────────────────────────
-    { key: 'click_btn',   url: 'Content/Images/click.png' },
-    { key: 'shape6785',   url: 'Content/Images/Shape 6785.png' },
+    { key: 'click_btn',    url: 'Content/Images/click.png' },
+    { key: 'shape6785',    url: 'Content/Images/Shape 6785.png' },
+    { key: 'rounded_rect', url: 'Content/Images/Rounded-rectangle.png' },
 
     // ── Spine skeletons ───────────────────────────────────────────────────────
     // { key: 'multiplayer', url: 'Content/Images/Spines/Multiplayer/multiplayer.json' },

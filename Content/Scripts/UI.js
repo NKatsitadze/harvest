@@ -38,17 +38,17 @@ class UI {
     // ── Public setters ────────────────────────────────────────────────────────
 
     setBalance(val) {
-        this._balanceText.text = `Balance: ${parseFloat(val).toFixed(2)}`;
+        this._balanceText.text = parseFloat(val).toFixed(2);
     }
 
     setWin(val) {
-        this._winText.text       = val > 0 ? `Win: ${val.toFixed(2)}` : 'Win: 0';
-        this._winText.style.fill = val > 0 ? 0xffd700 : 0x88ff88;
+        this._winText.text       = val > 0 ? val.toFixed(2) : '0.00';
+        this._winText.style.fill = val > 0 ? 0xffd700 : 0xffffff;
     }
 
     resetWin() {
-        this._winText.text       = 'Win: 0';
-        this._winText.style.fill = 0x88ff88;
+        this._winText.text       = '0.00';
+        this._winText.style.fill = 0xffffff;
     }
 
     /** Enable / disable the spin button.  Also resets tint to white. */
@@ -70,52 +70,102 @@ class UI {
     // ── Private — build ───────────────────────────────────────────────────────
 
     _build() {
-        const { reels: { count: reelCount, cellW, cellH, rows },
-                layout: { board },
-                bets } = this._cfg;
+        const { layout: { board }, reels: { cellH, rows } } = this._cfg;
 
-        const panelY = board.y + rows * cellH + 14;
-        const panelW = reelCount * cellW + 4;
+        const panelY = board.y + rows * cellH + 44;
 
-        // Dark semi-transparent panel background
-        const panel = new PIXI.Graphics();
-        panel.beginFill(0x000000, 0.6);
-        panel.drawRoundedRect(board.x - 4, panelY, panelW, 90, 8);
-        panel.endFill();
-        this._container.addChild(panel);
+        // Three boxes fitted exactly between board left (x=200) and spin button (x=660).
+        // 3 × 140 + 2 × 20 gap = 460 px  ✓
+        const boxW = 120;
+        const boxH = 65;
+        const gap  = 20;
 
-        // Balance and win labels
-        this._balanceText = this._makeLabel('Balance: ---', board.x + 10, panelY + 10, 0xffffff);
-        this._winText     = this._makeLabel('Win: 0',       board.x + 10, panelY + 40, 0x88ff88);
+        const balBox = this._buildInfoBox(board.x,                   panelY, boxW, boxH, 'BALANCE');
+        const winBox = this._buildInfoBox(board.x + boxW + gap,       panelY, boxW, boxH, 'WIN');
+        const betBox = this._buildInfoBox(board.x + 2 * (boxW + gap), panelY, boxW, boxH, 'BET');
 
-        // Bet controls
-        const betDown = this._makeButton('-', board.x + 220, panelY + 16, 30, 30, 0x334433,
-            () => this._changeBet(-1));
-        const betUp   = this._makeButton('+', board.x + 340, panelY + 16, 30, 30, 0x334433,
-            () => this._changeBet(1));
+        this._balanceText = this._makeBoxValue('---',               balBox, boxW, boxH);
+        this._winText     = this._makeBoxValue('0.00',              winBox, boxW, boxH);
+        this._betText     = this._makeBoxValue(`${this.currentBet}`, betBox, boxW, boxH);
 
-        this._betText = new PIXI.Text(`Bet: ${this.currentBet}`,
-            { fontSize: 16, fill: 0xffd700, fontWeight: 'bold' });
-        this._betText.anchor.set(0.5);
-        this._betText.x = board.x + 295;
-        this._betText.y = panelY + 31;
-
-        this._container.addChild(betDown);
-        this._container.addChild(betUp);
-        this._container.addChild(this._betText);
-
+        this._buildBetArrows(betBox, boxW, boxH);
         this._buildSpinButton(panelY);
+    }
+
+    /**
+     * Create a rounded-rectangle box with a label at its top.
+     * Returns the container so the caller can add value text inside.
+     */
+    _buildInfoBox(x, y, w, h, label) {
+        const box = new PIXI.Container();
+        box.x = x;
+        box.y = y;
+        this._container.addChild(box);
+
+        const bg  = new PIXI.Sprite(this._res.rounded_rect.texture);
+        bg.width  = w;
+        bg.height = h;
+        box.addChild(bg);
+
+        const lbl = new PIXI.Text(label, {
+            fontSize:      11,
+            fill:          0xa8d832,   // lime green — matches box border colour
+            fontWeight:    'bold',
+            letterSpacing: 1,
+        });
+        lbl.anchor.set(0.5, 0);
+        lbl.x = w / 2;
+        lbl.y = 7;
+        box.addChild(lbl);
+
+        return box;
+    }
+
+    /** Value text centred in the lower half of the box. */
+    _makeBoxValue(text, box, w, h) {
+        const t = new PIXI.Text(text, {
+            fontSize:   15,
+            fill:       0xffffff,
+            fontWeight: 'bold',
+        });
+        t.anchor.set(0.5);
+        t.x = w / 2;
+        t.y = h * 0.67;
+        box.addChild(t);
+        return t;
+    }
+
+    /** < / > arrow buttons flanking the bet value inside the BET box. */
+    _buildBetArrows(box, w, h) {
+        const y = h * 0.67;
+        box.addChild(this._makeArrowBtn('<', 12,      y, () => this._changeBet(-1)));
+        box.addChild(this._makeArrowBtn('>', w - 12,  y, () => this._changeBet(1)));
+    }
+
+    _makeArrowBtn(label, x, y, onClick) {
+        const t = new PIXI.Text(label, {
+            fontSize:   14,
+            fill:       0xa8d832,
+            fontWeight: 'bold',
+        });
+        t.anchor.set(0.5);
+        t.x           = x;
+        t.y           = y;
+        t.interactive = true;
+        t.cursor      = 'pointer';
+        t.on('pointerdown', onClick);
+        return t;
     }
 
     _buildSpinButton(panelY) {
         const { _res: res } = this;
         const SIZE = 90;
 
-        const container     = new PIXI.Container();
-        container.x         = 660;
-        container.y         = panelY + 5;
+        const container       = new PIXI.Container();
+        container.x           = 660;
+        container.y           = panelY + 5;
         container.interactive = true;
-        container.cursor    = 'pointer';
+        container.cursor      = 'pointer';
 
         const bg = new PIXI.Sprite(res.click_btn.texture);
         bg.anchor.set(0.5);
@@ -143,40 +193,9 @@ class UI {
 
     // ── Private — helpers ─────────────────────────────────────────────────────
 
-    _makeLabel(text, x, y, color) {
-        const t = new PIXI.Text(text, { fontSize: 16, fill: color, fontWeight: 'bold' });
-        t.x = x;
-        t.y = y;
-        this._container.addChild(t);
-        return t;
-    }
-
-    _makeButton(label, x, y, w, h, color, onClick) {
-        const c  = new PIXI.Container();
-        c.x      = x;
-        c.y      = y;
-        c.interactive = true;
-        c.cursor = 'pointer';
-
-        const bg = new PIXI.Graphics();
-        bg.beginFill(color);
-        bg.drawRoundedRect(0, 0, w, h, 8);
-        bg.endFill();
-        c.addChild(bg);
-
-        const text = new PIXI.Text(label, { fontSize: 16, fill: 0xffffff, fontWeight: 'bold' });
-        text.anchor.set(0.5);
-        text.x = w / 2;
-        text.y = h / 2;
-        c.addChild(text);
-
-        c.on('pointerdown', onClick);
-        return c;
-    }
-
     _changeBet(dir) {
         const { bets } = this._cfg;
-        this._betIndex = Utils.clamp(this._betIndex + dir, 0, bets.length - 1);
-        this._betText.text = `Bet: ${this.currentBet}`;
+        this._betIndex     = Utils.clamp(this._betIndex + dir, 0, bets.length - 1);
+        this._betText.text = `${this.currentBet}`;
     }
 }
