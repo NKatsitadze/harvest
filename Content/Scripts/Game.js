@@ -61,6 +61,14 @@ class Game {
         // Win banner re-enables spin when it finishes (still subject to balance check)
         this._winBanner.onDismiss = () => this._updateSpinAvailability();
 
+        // Keyboard shortcut: Space or Enter triggers spin
+        window.addEventListener('keydown', e => {
+            if (e.code === 'Space' || e.code === 'Enter') {
+                e.preventDefault();
+                this._handleSpinPress();
+            }
+        });
+
         // Fetch initial board state (no bet — just for display)
         GetBoard().then(result => {
             this._balance = result.Balance;
@@ -80,6 +88,7 @@ class Game {
     _update(delta) {
         this._reelSet.update(delta);
         this._multiplierWheel.update(delta);
+        this._ui.update(delta);
     }
 
     // ── Spin lifecycle ────────────────────────────────────────────────────────

@@ -24,6 +24,13 @@ class UI {
         this._errorText   = null;
         this._betIndex    = config.defaultBetIndex;
 
+        // Win counter animation state
+        this._winTarget    = 0;
+        this._winCurrent   = 0;
+        this._winElapsed   = 0;
+        this._winAnimating = false;
+        this._winDuration  = 90;   // frames (~1.5 s at 60 fps)
+
         /** Fired when the player presses Spin. */
         this.onSpin = null;
         /** Fired when the player changes the bet, so Game can re-check spin availability. */
@@ -45,13 +52,31 @@ class UI {
     }
 
     setWin(val) {
-        this._winText.text       = val > 0 ? val.toFixed(2) : '0.00';
+        this._winTarget    = val > 0 ? val : 0;
+        this._winCurrent   = 0;
+        this._winElapsed   = 0;
+        this._winAnimating = val > 0;
         this._winText.style.fill = val > 0 ? 0xffd700 : 0xffffff;
+        if (val <= 0) this._winText.text = '0.00';
     }
 
     resetWin() {
+        this._winAnimating       = false;
+        this._winCurrent         = 0;
         this._winText.text       = '0.00';
         this._winText.style.fill = 0xffffff;
+    }
+
+    /** Called every frame from the game loop to drive the win counter. */
+    update(delta) {
+        if (!this._winAnimating) return;
+        this._winElapsed += delta;
+        const progress = Math.min(this._winElapsed / this._winDuration, 1);
+        this._winText.text = (this._winTarget * Utils.easeOut(progress)).toFixed(2);
+        if (progress >= 1) {
+            this._winText.text = this._winTarget.toFixed(2);
+            this._winAnimating = false;
+        }
     }
 
     showError(msg) {
