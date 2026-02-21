@@ -105,7 +105,7 @@ const CONFIG = {
 
     // ── Random symbol pool (weighted) ─────────────────────────────────────────
     // IDs listed multiple times appear more frequently
-    symbolPool: [1,1,2,2,3,3,4,4,5,5,7,8,9,10],
+    symbolPool: [0,1,1,2,2,3,3,4,4,5,5,7,8,9,9,10],
 
     // ── Win banner ────────────────────────────────────────────────────────────
     winBanner: {
